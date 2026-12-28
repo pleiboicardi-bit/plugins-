@@ -1,0 +1,80 @@
+---
+name: token-efficient-model-switcher
+description: Optimize AI interactions for minimal token usage and automatically switch models when context windows, rate limits, or cost thresholds are reached. Use for token-efficient prompting, model routing, multi-model workflows, handling context overflow, rate-limit recovery, or designing low-cost AI systems. Triggers include minimal tokens, switch model on limit, token optimizer, model fallback, context management, cheap model routing.
+---
+
+# Token Efficient Model Switcher
+
+Minimize total tokens consumed across conversations and automatically route to alternative models when the current one hits hard limits (context length, rate limits, cost caps, or quality degradation).
+
+## Core Principles
+
+1. **Measure before you spend** — Track approximate token counts of system prompt + history + current message before every call.
+2. **Prefer the cheapest sufficient model** — Default to the smallest/fastest model that can solve the task. Escalate only when necessary.
+3. **Never send what the model already knows** — Strip redundant context, previous tool results that are already summarized, and boilerplate.
+4. **Fail fast and switch** — On context overflow, rate-limit (429), or explicit "token limit" errors, immediately fall back to the next model in the chain instead of retrying the same model.
+
+## Token Minimization Techniques
+
+### Prompt & Context Hygiene
+- Keep system instructions under 300 tokens when possible.
+- Use progressive disclosure: load detailed rules only when the task requires them.
+- Summarize conversation history aggressively once it exceeds ~40% of the target model's context window.
+- Prefer structured short outputs (JSON, bullet lists) over long prose unless the user explicitly wants narrative.
+- Remove tool definitions the current task will not use.
+- Never repeat the same file contents or search results; reference previous summaries by ID.
+
+### Request Shaping
+- For multi-step tasks, break into small focused calls rather than one giant context dump.
+- Use "continue from here" patterns with short state objects instead of full history.
+- Prefer tools that return compact structured data over free-form text dumps.
+
+### Output Control
+- Instruct the model to be concise by default ("Answer in ≤ N tokens / bullets / sentences").
+- Request only the delta or final result, never the full reasoning unless needed for verification.
+
+## Model Switching Logic
+
+Maintain an ordered fallback chain (example):
+
+1. Primary cheap/fast model (e.g. small context, low cost)
+2. Mid-tier model
+3. High-capability / large-context model
+4. Last-resort model (or human escalation)
+
+### Detection Triggers (switch immediately)
+- Context length error or "maximum context length exceeded"
+- HTTP 429 / rate-limit responses
+- Explicit token quota or billing limit messages
+- Repeated low-quality or truncated outputs after 2 attempts
+- Measured input tokens approaching 85% of the model's advertised window
+
+### Switching Procedure
+1. Capture the last successful state (summarized history + current goal).
+2. Drop non-essential context (old tool outputs, verbose intermediate steps).
+3. Re-issue the request on the next model in the chain with the compressed state.
+4. Log the switch reason and remaining budget for the user if transparency is required.
+5. If all models in the chain are exhausted, return a clear "all models at limit" message with the best partial result.
+
+## Implementation Checklist (when building multi-model systems)
+
+- [ ] Maintain a running token estimator (use approximate char/4 or a cheap tokenizer).
+- [ ] Store a compact conversation state object, not the full message list.
+- [ ] Define clear model capabilities and limits in a config (context window, cost per 1k tokens, rate limits).
+- [ ] Implement exponential backoff only for transient network errors — never for hard token/rate limits.
+- [ ] Prefer models with larger context only when the compressed state still exceeds the smaller models.
+- [ ] Expose a "force model X" escape hatch for the user.
+
+## When to Load Extra References
+
+- Detailed token-counting heuristics → `references/token-estimation.md`
+- Example model routing configs → `references/model-chains.md`
+- Compression prompt templates → `references/compression-prompts.md`
+
+## Anti-patterns to Avoid
+
+- Sending full chat history on every turn.
+- Retrying the same model after a hard limit error.
+- Using the largest model for trivial classification or formatting tasks.
+- Keeping every tool result in context forever.
+- Writing long system prompts that restate common knowledge.
